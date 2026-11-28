@@ -38,6 +38,8 @@
 #include <cstdint>
 #include <ctime>
 #include <cstdio>
+#include <cstring>
+#include <cstring>
 #include <sched.h>
 
 namespace kernel
@@ -101,6 +103,15 @@ namespace kernel
                 std::fclose(f);
             }
 #endif
+            // PES17_HEAT_SAVER=off|auto|cooler (Documents/env_override): the same choice as the
+            // Settings page's Heat saver, for a build without that entry. Read here, on the
+            // first spin, because env_override is applied after the Settings are read.
+            if (const char* heat = env::Text("PES17_HEAT_SAVER"))
+                SetYieldMode(std::strcmp(heat, "off") == 0 ? 0 : std::strcmp(heat, "cooler") == 0 ? 2 : 1);
+            // PES17_HEAT_SAVER=off|auto|cooler (Documents/env_override) sets the mode without
+            // the Settings page; it is read here, after env_override has been applied.
+            if (const char* heat = env::Text("PES17_HEAT_SAVER"))
+                SetYieldMode(std::strcmp(heat, "off") == 0 ? 0 : std::strcmp(heat, "cooler") == 0 ? 2 : 1);
             const uint32_t limit = frame_rate::Limit();
             t.limited = limit != 0 && limit < frame_rate::kConsole;
             LOGI("yield: %s", t.fixed ? "sleep cap fixed"

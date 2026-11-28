@@ -5,6 +5,7 @@
 #include "../guest.h"
 #include "../log.h"
 #include "../crash.h"
+#include "../env.h"
 #include "trace.h"
 #include <map>
 #include <chrono>
@@ -200,6 +201,19 @@ PPC_FUNC(__imp__MmAllocatePhysicalMemoryEx)
     constexpr uint32_t kLargePages = 0x20000000, k16MbPages = 0x80000000;
     const uint32_t page = (protect & k16MbPages) ? 0x1000000u : (protect & kLargePages) ? 0x10000u : 0x1000u;
     if (alignment < page) alignment = page;
+    // A request for zero bytes: the log of a Become a Legend session counted six of them
+    // while the player's data streamed in (dt34), every one answered "out of physical
+    // heap" with a null pointer. A real kernel would hand back a block (or the title's own
+    // check would have it), and the title is free to treat null as "the player's face data
+    // failed to load". One page costs nothing; PES17_ZERO_PHYSICAL=0 gives the old answer.
+    if (size == 0)
+    {
+        static const bool zeroPage = env::Number("PES17_ZERO_PHYSICAL", 1) != 0;
+        static std::atomic<int> told{ 0 };
+        if (told++ < 5) LOGI("MmAllocatePhysicalMemoryEx: 0 bytes asked (from %08X on '%s'), %s",
+                             uint32_t(ctx.lr), crash::CurrentThreadName(), zeroPage ? "giving one page" : "refused");
+        if (zeroPage) size = 1;
+    }
     uint32_t addr = kernel::AllocatePhysical((size + page - 1) & ~(page - 1), alignment);
     if (size >= (1u << 20))
         LOGI("MmAllocatePhysicalMemoryEx: %u KB align %X range %08X..%08X -> %08X (from %08X)",
