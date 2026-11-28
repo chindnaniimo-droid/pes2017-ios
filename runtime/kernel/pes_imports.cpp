@@ -349,6 +349,17 @@ PPC_FUNC(__imp__RtlRaiseException)
     {
         const uint32_t name = Load32(record + 0x14 + 4);
         LOGK("thread name: '%s' is %s", GuestString(name, 64).c_str(), crash::CurrentThreadName());
+#ifdef __APPLE__
+        // QoS by what the thread is for (platform.cpp has the tiers): the game's own loop
+        // is as hot as the main thread; the polling and idle helpers are background work.
+        {
+            const std::string threadName = GuestString(name, 64);
+            if (threadName == "game")
+                platform::SetThreadAffinity(platform::ThreadAffinityRole::PrimeCore);
+            else if (threadName == "SystemDlcManager" || threadName == "FileCriFsExecuteMainThread")
+                platform::LowerThreadPriority();
+        }
+#endif
         return;
     }
     LOGW("RtlRaiseException: code %08X flags %08X at %08X (called from %08X by '%s') -- ignored",
