@@ -1046,9 +1046,12 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                 // The spin waits (kernel/yield_backoff.h): how often the guest yielded and
                 // how often it slept instead, a second at a time, and the heat level.
                 const kernel::YieldStats ys = kernel::TakeYieldStats();
+                if (took > 0.0)
+                {
                 LOGI("perf: spin waits %.0f yields/s, %.0f sleeps/s (%.1f ms slept/s), heat level %d",
                      ys.yields / took, ys.sleeps / took, ys.sleptUs / took / 1000.0,
                      kernel::YieldHeatLevel().load(std::memory_order_relaxed));
+                }
             }
             lastFence = fence;
             g.vertexBytesCopied = g.vertexBytesReused = 0;
