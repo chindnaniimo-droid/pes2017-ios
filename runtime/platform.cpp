@@ -199,9 +199,17 @@ void platform::SetThreadAffinity(ThreadAffinityRole role)
 {
     // No affinity on Darwin. The hot threads ask to be treated as such instead,
     // which keeps them on the performance cores while there is work.
-    if (role == ThreadAffinityRole::PrimeCore || role == ThreadAffinityRole::PerformanceCore ||
-        role == ThreadAffinityRole::RenderCore)
+    //
+    // Three tiers, not one. Every guest thread (some sixty) asked for USER_INTERACTIVE, the
+    // class for the UI's own frame, so iOS had nothing to tell the busy ones from the idle
+    // ones and kept the performance cores clocked up for all of them. Only the main game
+    // loop and the render threads are interactive now; the other guest threads are
+    // USER_INITIATED (still the performance cores, but below the render path); background
+    // work (WorkerCore) is left at the default or lowered by name (pes_imports.cpp).
+    if (role == ThreadAffinityRole::PrimeCore || role == ThreadAffinityRole::RenderCore)
         pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    else if (role == ThreadAffinityRole::PerformanceCore)
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
 }
 #else
 void platform::Initialise() {}
