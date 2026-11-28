@@ -268,7 +268,18 @@ bool vk::renderer::Initialise()
             {
                 const uint32_t limit = frame_rate::Limit();
                 const double period = 1000.0 / double(limit ? std::min(limit, 240u) : 60u);
+#ifdef PES17_IOS
+                // The least the scene may fall to: 12/16 (960x540, the "Performance" size) rather
+                // than 8/16. At 640x360 the picture is a smear however FSR sharpens it, and the
+                // drop to it is what a long cutscene or a throttled GPU asks for, then undoes a
+                // few seconds later. PES17_SCALE_FLOOR (4..16, in sixteenths) changes it.
+                const int floorScale = int(std::clamp<uint64_t>(env::Number("PES17_SCALE_FLOOR", 12), 4, 16));
+                g.dynScale.Configure(int(std::lround(g.sceneScale * 16.0f)), floorScale, period * 0.78);
+                // Twice the calm before a step up (PES17_SCALE_UP_WINDOWS): no flapping.
+                g.dynScale.SetUpWindows(int(env::Number("PES17_SCALE_UP_WINDOWS", 6)));
+#else
                 g.dynScale.Configure(int(std::lround(g.sceneScale * 16.0f)), 8, period * 0.78);
+#endif
                 g.dynScale.SetRules(g.heatScale, g.loadScale);
                 g.dynScale.SetThermal(g.thermalStatus.load());
                 LOGI("renderer: the scene scale moves with %s%s%s: %u/16 to %u/16, passes under %.1f ms",

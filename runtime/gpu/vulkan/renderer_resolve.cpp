@@ -7,6 +7,7 @@
 #include <cstring>
 #include <atomic>
 #include "../../kernel/kernel.h"
+#include "../../kernel/yield_backoff.h"
 #include "../../guest_memory.h"
 #include <unordered_set>
 // Resolves: EDRAM copied out to a texture the title reads back, or the
@@ -1040,6 +1041,14 @@ void vk::renderer::Swap(uint32_t frontBuffer)
                      " (%.3f ms asked each) and %.1f yields a frame",
                      calls / 600.0, ns / 600.0 / 1e6, sleeps / 600.0, sleeps ? slept / double(sleeps) / 1e6 : 0.0,
                      yields / 600.0);
+            }
+            {
+                // The spin waits (kernel/yield_backoff.h): how often the guest yielded and
+                // how often it slept instead, a second at a time, and the heat level.
+                const kernel::YieldStats ys = kernel::TakeYieldStats();
+                LOGI("perf: spin waits %.0f yields/s, %.0f sleeps/s (%.1f ms slept/s), heat level %d",
+                     ys.yields / took, ys.sleeps / took, ys.sleptUs / took / 1000.0,
+                     kernel::YieldHeatLevel().load(std::memory_order_relaxed));
             }
             lastFence = fence;
             g.vertexBytesCopied = g.vertexBytesReused = 0;

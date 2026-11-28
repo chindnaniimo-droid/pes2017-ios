@@ -74,7 +74,12 @@ namespace
     void Run()
     {
         crash::RegisterThread("recorder");
+#ifdef __APPLE__
+        // On iOS the recorder is part of the render path (platform.cpp's QoS tiers).
+        platform::SetThreadAffinity(platform::ThreadAffinityRole::RenderCore);
+#else
         platform::SetThreadAffinity(platform::ThreadAffinityRole::PerformanceCore);
+#endif
 #ifdef PES17_ANDROID
         android::perf::AddHintThread(true);
 #endif

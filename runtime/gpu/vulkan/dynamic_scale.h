@@ -54,6 +54,12 @@ namespace vk::dynscale
         // status rises (and back as it falls), `load` moves it with the GPU time the passes take.
         // Both off leaves the scale where the player put it.
         void SetRules(bool heat, bool load) { heat_ = heat; load_ = load; }
+
+        // How many calm windows before a step up (kUpWindows by default). A scale that steps
+        // up as soon as one window is calm and down again at the next one flaps, and every
+        // move rebuilds the full-frame surfaces for a frame: the flicker of a log that moved
+        // the scale 18 times in 12 minutes, 1 -> 0.875 -> 1 -> 0.875 and down to 0.5.
+        void SetUpWindows(int windows) { upWindows_ = std::max(1, windows); }
         bool Heat() const { return heat_; }
         bool Load() const { return load_; }
 
@@ -169,7 +175,7 @@ namespace vk::dynscale
             const int up = std::min(current_ + 1, cap);
             if (up > current_ && average < budget_ * 0.65 && Cost(average, up, current_) < budget_ * 0.85)
             {
-                if (++calm_ >= kUpWindows) { Move(up); changed = true; }
+                if (++calm_ >= upWindows_) { Move(up); changed = true; }
             }
             else calm_ = 0;
             return changed;
@@ -194,6 +200,7 @@ namespace vk::dynscale
         void ResetWindow() { sum_ = 0; frames_ = 0; }
 
         bool heat_ = true, load_ = true;
+        int upWindows_ = kUpWindows;
         int recover_ = 0;
         int floor_ = 8, ceiling_ = 12, current_ = 12;
         double budget_ = 13.0;

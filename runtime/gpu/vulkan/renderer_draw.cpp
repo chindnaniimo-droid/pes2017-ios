@@ -12,6 +12,7 @@
 #include "../xe/memexport.h"
 #include "framegen.h"
 #include <atomic>
+#include <chrono>
 
 #include <algorithm>
 #include <bit>
@@ -1216,6 +1217,34 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
         built = EnsurePipeline(key, *vertex, *pixel, &newPipeline);
         if (!built) { Skip("pipeline rejected"); return; }
     }
+#ifdef PES17_IOS
+    // A draw whose pipeline is still being built in the background is dropped for that
+    // frame -- a player, the ball, a piece of the pitch gone for a few frames, which is the
+    // flicker seen after kick-off (the log counted 3022 such draws in one 600-frame window
+    // and 1342 in the next). On an Apple GPU a build is usually 0-2 ms (the log's "built
+    // pipeline ... in 0 ms"), so it is built here, within a time budget for each frame
+    // (PES17_PIPELINE_SYNC_MS, 3 by default, 0 for the old behaviour); what does not fit
+    // is still left to the background worker and shown a frame later.
+    if (!built)
+    {
+        using SyncClock = std::chrono::steady_clock;
+        static const double budgetMs = double(env::Number("PES17_PIPELINE_SYNC_MS", 3));
+        static SyncClock::time_point windowStart{};
+        static double spentMs = 0.0;
+        const auto t0 = SyncClock::now();
+        if (std::chrono::duration<double, std::milli>(t0 - windowStart).count() > 16.0)
+        {
+            windowStart = t0;
+            spentMs = 0.0;
+        }
+        if (spentMs < budgetMs)
+        {
+            built = EnsurePipeline(key, *vertex, *pixel, &newPipeline);
+            spentMs += std::chrono::duration<double, std::milli>(SyncClock::now() - t0).count();
+            if (!built) { Skip("pipeline rejected"); return; }
+        }
+    }
+#endif
     if (!built)
     {
         Recorded rec{ key.vertexShader, key.pixelShader,
