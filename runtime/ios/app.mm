@@ -19,6 +19,8 @@
 
 #include "../android/android.h"
 #include "../gpu/gpu.h"
+#include "../gpu/vulkan/renderer.h"
+#include "../kernel/yield_backoff.h"
 #include "../install/install.h"
 #include "../install/patches.h"
 #include "../log.h"
@@ -154,6 +156,42 @@ namespace
         }
     }
 
+    // ---- the phone's heat -----------------------------------------------------
+    // The runtime was written against Android's PowerManager thermal status, and on iOS
+    // nothing ever passed one in: dynamic resolution never saw the heat and the spin waits
+    // never slept (kernel/yield_backoff.h), so a match ran flat out until iOS itself clocked
+    // the chip down. NSProcessInfo's thermalState is passed in as it changes:
+    //   nominal -> 0 (none), fair -> 1 (light), serious -> 3 (severe), critical -> 4 (critical)
+    // for the renderer, and 0..3 as the spin waits' heat level.
+    void ApplyThermalState()
+    {
+        static const char* const names[4] = { "nominal", "fair", "serious", "critical" };
+        static const int androidStatus[4] = { 0, 1, 3, 4 };
+        int level = 0;
+        switch (NSProcessInfo.processInfo.thermalState)
+        {
+        case NSProcessInfoThermalStateNominal: level = 0; break;
+        case NSProcessInfoThermalStateFair: level = 1; break;
+        case NSProcessInfoThermalStateSerious: level = 2; break;
+        case NSProcessInfoThermalStateCritical: level = 3; break;
+        }
+        vk::renderer::SetThermalStatus(androidStatus[level]);
+        kernel::SetYieldHeatLevel(level);
+        LOGI("ios: thermal state %s", names[level]);
+    }
+
+    void StartThermalWatch()
+    {
+        static id observer = nil;
+        if (observer) return;
+        ApplyThermalState();
+        observer = [NSNotificationCenter.defaultCenter
+            addObserverForName:NSProcessInfoThermalStateDidChangeNotification
+                        object:nil
+                         queue:nil
+                    usingBlock:^(NSNotification*) { ApplyThermalState(); }];
+    }
+
     // ---- the Settings app page (cmake/ios/Settings.bundle) -------------------
     // Read once as the app starts, into the PES17_ switches the runtime reads.
     // Set without overwriting, before perf.cpp's defaults (which also do not
@@ -167,10 +205,10 @@ namespace
         [d registerDefaults:@{ @"resolution": @"native", @"widescreen": @YES, @"framerate": @"60",
                                @"manual_pass": @NO, @"full_pad": @NO, @"haptics": @YES,
                                @"backups_kept": @"5", @"astc": @YES, @"gesture_ms": @"500", @"swipe_distance": @"medium",
-                               @"msaa": @YES, @"aniso": @"16", @"fsr_sharpness": @"0.2", @"colour": @"natural",
+                               @"msaa": @YES, @"aniso": @"4", @"fsr_sharpness": @"0.2", @"colour": @"natural",
                                @"brightness": @"normal", @"ball_size": @"1", @"show_fps": @NO,
                                @"opacity": @"0.8", @"set_piece_button": @YES, @"pause_on_leave": @YES,
-                               @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @NO, @"crowd": @YES,
+                               @"finder": @NO, @"auto_labels": @YES, @"dynamic_res": @YES, @"heat_saver": @"auto", @"crowd": @YES,
                                @"ring_always": @YES, @"stick_fixed": @NO, @"my_team": @"home", @"button_type": @"type1" }];
 
         NSString* resolution = [d stringForKey:@"resolution"] ?: @"native";
@@ -240,9 +278,16 @@ namespace
         // Dynamic resolution: below the chosen resolution for a moment when the
         // phone runs hot or a frame takes too long (never under half of 720p).
         if ([d boolForKey:@"dynamic_res"]) setenv("PES17_DYNAMIC_SCALE", "1", 0);
+        // Heat saver: how the guest's spin waits are handled (kernel/yield_backoff.h). Automatic
+        // sleeps in long waits, sooner and longer as the phone warms; cooler acts as if it
+        // were already warm; off keeps plain yields (the old behaviour).
+        {
+            NSString* heat = [d stringForKey:@"heat_saver"] ?: @"auto";
+            kernel::SetYieldMode([heat isEqualToString:@"off"] ? 0 : [heat isEqualToString:@"cooler"] ? 2 : 1);
+        }
         // Crowd: off saves the GPU (the stands stay, empty).
         if (![d boolForKey:@"crowd"]) setenv("PES17_NO_CROWD", "1", 0);
-        setenv("PES17_MAX_ANISO", ([d stringForKey:@"aniso"] ?: @"16").UTF8String, 0);
+        setenv("PES17_MAX_ANISO", ([d stringForKey:@"aniso"] ?: @"4").UTF8String, 0);
         setenv("PES17_FSR_SHARPNESS", ([d stringForKey:@"fsr_sharpness"] ?: @"0.2").UTF8String, 0);
         NSString* colour = [d stringForKey:@"colour"] ?: @"natural";
         setenv("PES17_VIVID", [colour isEqualToString:@"extra"] ? "0.7" : [colour isEqualToString:@"vivid"] ? "0.35" : "0", 0);
@@ -652,6 +697,7 @@ void android::ui::ShowKeyboard(const std::string& title, const std::string& desc
         if (imported) LOGI("ios: %d patch item(s) imported:\n%s", imported, report.c_str());
     }
     ApplyUserSettings();   // first: it registers the defaults BackupSaves reads
+    StartThermalWatch();
     BackupSaves(paths.external + "/saves", paths.external + "/backups");
     android::perf::ApplyMemoryDefaults();
     ios::detail::SetRunning(true);
