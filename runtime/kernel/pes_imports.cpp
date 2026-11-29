@@ -22,6 +22,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <fstream>
@@ -354,7 +355,9 @@ PPC_FUNC(__imp__RtlRaiseException)
         // is as hot as the main thread; the polling and idle helpers are background work.
         {
             const std::string threadName = GuestString(name, 64);
-            if (threadName == "game")
+            static const bool legacyQos = std::getenv("PES17_QOS_LEGACY") != nullptr;
+            if (legacyQos) {}
+            else if (threadName == "game")
                 platform::SetThreadAffinity(platform::ThreadAffinityRole::PrimeCore);
             else if (threadName == "SystemDlcManager" || threadName == "FileCriFsExecuteMainThread")
                 platform::LowerThreadPriority();
