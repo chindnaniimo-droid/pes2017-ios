@@ -206,7 +206,13 @@ void platform::SetThreadAffinity(ThreadAffinityRole role)
     // loop and the render threads are interactive now; the other guest threads are
     // USER_INITIATED (still the performance cores, but below the render path); background
     // work (WorkerCore) is left at the default or lowered by name (pes_imports.cpp).
-    if (role == ThreadAffinityRole::PrimeCore || role == ThreadAffinityRole::RenderCore)
+    // PES17_QOS_LEGACY=1 puts every hot thread back at USER_INTERACTIVE, to tell whether the
+    // tiers cost frames in a heavy scene (the A/B the heat log asked for).
+    static const bool legacyQos = std::getenv("PES17_QOS_LEGACY") != nullptr;
+    if (legacyQos && (role == ThreadAffinityRole::PrimeCore || role == ThreadAffinityRole::RenderCore ||
+                      role == ThreadAffinityRole::PerformanceCore))
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    else if (role == ThreadAffinityRole::PrimeCore || role == ThreadAffinityRole::RenderCore)
         pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     else if (role == ThreadAffinityRole::PerformanceCore)
         pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
