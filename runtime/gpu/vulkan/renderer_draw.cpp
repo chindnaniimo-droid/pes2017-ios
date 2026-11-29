@@ -1223,12 +1223,12 @@ void vk::renderer::Draw(const gpu::RegisterFile& r, const DrawCall& call)
     // flicker seen after kick-off (the log counted 3022 such draws in one 600-frame window
     // and 1342 in the next). On an Apple GPU a build is usually 0-2 ms (the log's "built
     // pipeline ... in 0 ms"), so it is built here, within a time budget for each frame
-    // (PES17_PIPELINE_SYNC_MS, 3 by default, 0 for the old behaviour); what does not fit
+    // (PES17_PIPELINE_SYNC_MS, 5 by default, 0 for the old behaviour); what does not fit
     // is still left to the background worker and shown a frame later.
     if (!built)
     {
         using SyncClock = std::chrono::steady_clock;
-        static const double budgetMs = double(env::Number("PES17_PIPELINE_SYNC_MS", 3));
+        static const double budgetMs = double(env::Number("PES17_PIPELINE_SYNC_MS", 5));
         static SyncClock::time_point windowStart{};
         static double spentMs = 0.0;
         const auto t0 = SyncClock::now();
