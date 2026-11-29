@@ -55,8 +55,8 @@ void android::perf::PrewarmBudget(uint32_t& maxSync, uint32_t& deadlineMs)
     // A pipeline from the cache builds in about 1 ms (a log of an A19 Pro: 40 in 36 ms), so
     // the whole recorded list is cheap to build before the title starts; what is left to the
     // background worker is what a draw then finds missing and skips for a frame (flicker).
-    if (totalMB >= 7500) { maxSync = 400; deadlineMs = 1500; }
-    else if (totalMB >= 5500) { maxSync = 250; deadlineMs = 1000; }
+    if (totalMB >= 7500) { maxSync = 800; deadlineMs = 3000; }   // the log: 400 of 462 left 62 to build in a draw
+    else if (totalMB >= 5500) { maxSync = 500; deadlineMs = 2000; }
     else { maxSync = 60; deadlineMs = 400; }
     const uint64_t overrideMax = env::Number("PES17_PREWARM_MAX");
     const uint64_t overrideMs = env::Number("PES17_PREWARM_MS");

@@ -277,7 +277,12 @@ namespace
         if ([aa isEqualToString:@"4"]) setenv("PES17_MSAA", "4", 0);
         // Dynamic resolution: below the chosen resolution for a moment when the
         // phone runs hot or a frame takes too long (never under half of 720p).
-        if ([d boolForKey:@"dynamic_res"]) setenv("PES17_DYNAMIC_SCALE", "1", 0);
+        // Dynamic resolution follows the phone's heat only. The other rule, the GPU time of the
+        // passes, took the scene to the floor in a replay (twice the pass time of a match) and
+        // moved it nine times in a match; every move rebuilds the full-frame surfaces, and the
+        // log was not GPU-bound anyway (0.00 ms a frame waiting for the GPU). Put
+        // PES17_LOAD_SCALE=1 in env_override to bring the load rule back.
+        if ([d boolForKey:@"dynamic_res"]) setenv("PES17_HEAT_SCALE", "1", 0);
         // Heat saver: how the guest's spin waits are handled (kernel/yield_backoff.h). Automatic
         // sleeps in long waits, sooner and longer as the phone warms; cooler acts as if it
         // were already warm; off keeps plain yields (the old behaviour).
