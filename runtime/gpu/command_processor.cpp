@@ -253,9 +253,13 @@ namespace
         if (!g.registers.InRange(index)) { g.registerWritesOutOfRange++; return; }
         if (index >= 0x4000 && index < 0x4800 && (value & 0x7F800000) == 0x7F800000)
         {
-            static std::atomic<int> told{ 0 };
-            if (told++ < 12)
-                LOGW("gpu: a non-finite constant %08X is written to c%u.%c by the %s packet at %08X", value, (index - 0x4000) / 4, "xyzw"[index & 3], g_currentOpcodeName.load() ? g_currentOpcodeName.load() : "?", g_currentPacketAddress.load());
+            // The first twelve (one 3x4 matrix), then one in a thousand with the running count:
+            // a log that stopped at twelve could not say whether the menu's matrix was the
+            // only one or the match's text labels (player names) were getting them too.
+            static std::atomic<uint64_t> seen{ 0 };
+            const uint64_t n = ++seen;
+            if (n <= 12 || n % 1000 == 0)
+                LOGW("gpu: a non-finite constant %08X is written to c%u.%c by the %s packet at %08X (%llu so far)", value, (index - 0x4000) / 4, "xyzw"[index & 3], g_currentOpcodeName.load() ? g_currentOpcodeName.load() : "?", g_currentPacketAddress.load(), (unsigned long long)n);
         }
         g.registers.Write(index, value);
         *GuestPtr<be32>(kRegisterAperture + index * 4) = value;
