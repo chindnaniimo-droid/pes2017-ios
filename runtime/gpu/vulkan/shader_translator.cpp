@@ -107,44 +107,6 @@ namespace
         }
         void Fail(const char* what, uint32_t value);
 
-        // The Xenos ALU multiplies with 0 * anything = 0, a NaN or an infinity
-        // included; IEEE gives NaN. The title leaves NaN in constants whose
-        // rows it multiplies by zero, so a plain FMul turns those draws' vertices
-        // into NaN and they are not drawn. PES17_ZERO_MUL=0 takes this out.
-        static bool ZeroMulEnabled()
-        {
-            static const bool on = [] {
-                const char* e = std::getenv("PES17_ZERO_MUL");
-                return !(e && e[0] == '0');
-            }();
-            return on;
-        }
-        // vector: operands are float4, else scalar floats.
-        Id ZeroMulMask(Id a, Id b, bool vector)
-        {
-            const Id zero = vector ? Splat(0.0f) : m_module.ConstantF(0.0f);
-            const Id type = vector ? m_bool4 : m_bool;
-            Id za = Emit(Op::FOrdEqual, type, { a, zero });
-            Id zb = Emit(Op::FOrdEqual, type, { b, zero });
-            return Emit(Op::LogicalOr, type, { za, zb });
-        }
-        Id MulXenos(Id a, Id b, bool vector)
-        {
-            const Id type = vector ? m_float4 : m_float;
-            Id product = Emit(Op::FMul, type, { a, b });
-            if (!ZeroMulEnabled()) return product;
-            Id zero = vector ? Splat(0.0f) : m_module.ConstantF(0.0f);
-            return Emit(Op::Select, type, { ZeroMulMask(a, b, vector), zero, product });
-        }
-        // a * b + c, the product being the Xenos one.
-        Id MadXenos(Id a, Id b, Id c, bool vector)
-        {
-            const Id type = vector ? m_float4 : m_float;
-            Id fused = Glsl450(Glsl::Fma, type, { a, b, c });
-            if (!ZeroMulEnabled()) return fused;
-            return Emit(Op::Select, type, { ZeroMulMask(a, b, vector), c, fused });
-        }
-
         shader::Type m_type;
         const uint32_t* m_words;
         size_t m_count;
@@ -895,16 +857,17 @@ namespace
         auto cube = [&]() { return CubeCoordinates(a, b); };
         auto dot = [&](uint32_t count) {
             Id x = Component(a, 0), y = Component(b, 0);
-            Id sum = MulXenos(x, y, false);
+            Id sum = Emit(Op::FMul, m_float, { x, y });
             for (uint32_t i = 1; i < count; i++)
-                sum = MadXenos(Component(a, i), Component(b, i), sum, false);
+                sum = Glsl450(Glsl::Fma, m_float,
+                              { Component(a, i), Component(b, i), sum });
             return BuildVector(sum, sum, sum, sum);
         };
 
         switch (op.Vector())
         {
         case VectorOpcode::Add:   return Emit(Op::FAdd, m_float4, { a, b });
-        case VectorOpcode::Mul:   return MulXenos(a, b, true);
+        case VectorOpcode::Mul:   return Emit(Op::FMul, m_float4, { a, b });
         case VectorOpcode::Max:   return Glsl450(Glsl::FMax, m_float4, { a, b });
         case VectorOpcode::Min:   return Glsl450(Glsl::FMin, m_float4, { a, b });
         case VectorOpcode::Seq:   return compare(Op::FOrdEqual);
@@ -914,7 +877,7 @@ namespace
         case VectorOpcode::Frc:   return Glsl450(Glsl::Fract, m_float4, { a });
         case VectorOpcode::Trunc: return Glsl450(Glsl::Trunc, m_float4, { a });
         case VectorOpcode::Floor: return Glsl450(Glsl::Floor, m_float4, { a });
-        case VectorOpcode::Mad:   return MadXenos(a, b, c, true);
+        case VectorOpcode::Mad:   return Glsl450(Glsl::Fma, m_float4, { a, b, c });
         case VectorOpcode::CndEq: return select(Op::FOrdEqual);
         case VectorOpcode::CndGe: return select(Op::FOrdGreaterThanEqual);
         case VectorOpcode::CndGt: return select(Op::FOrdGreaterThan);
@@ -1015,7 +978,7 @@ namespace
         switch (opcode)
         {
         case ScalarOpcode::Adds:   r = Emit(Op::FAdd, m_float, { x, y }); break;
-        case ScalarOpcode::Muls:   r = MulXenos(x, y, false); break;
+        case ScalarOpcode::Muls:   r = Emit(Op::FMul, m_float, { x, y }); break;
         case ScalarOpcode::Subs:   r = Emit(Op::FSub, m_float, { x, y }); break;
         case ScalarOpcode::MulsPrev2:
         {
@@ -1078,14 +1041,14 @@ namespace
             break;
         case ScalarOpcode::MulsPrev:
             if (!m_havePreviousScalar) { Fail("scalar prev with no previous result", 0); return 0; }
-            r = MulXenos(x, Emit(Op::Load, m_float, { m_previousScalar }), false);
+            r = Emit(Op::FMul, m_float, { x, Emit(Op::Load, m_float, { m_previousScalar }) });
             break;
         case ScalarOpcode::SubsPrev:
             if (!m_havePreviousScalar) { Fail("scalar prev with no previous result", 0); return 0; }
             r = Emit(Op::FSub, m_float, { x, Emit(Op::Load, m_float, { m_previousScalar }) });
             break;
         case ScalarOpcode::Mulsc0:
-        case ScalarOpcode::Mulsc1: r = MulXenos(x, y, false); break;
+        case ScalarOpcode::Mulsc1: r = Emit(Op::FMul, m_float, { x, y }); break;
         case ScalarOpcode::Addsc0:
         case ScalarOpcode::Addsc1: r = Emit(Op::FAdd, m_float, { x, y }); break;
         case ScalarOpcode::Subsc0:
